@@ -29,6 +29,7 @@ function autoSave() {
   if (typeof scheduleShortageRefresh === 'function') scheduleShortageRefresh();   // 帯の下の文・理由の枠を数え直す（v265）
   if (typeof scheduleCalendarMargins === 'function') scheduleCalendarMargins();   // ④の「あと何人休めるか」と知らせを数え直す（v270）
   if (typeof renderBandSwitchNote === 'function') renderBandSwitchNote();   // ①の切り替え回数の欄の下の文（ルールの強弱が変わったら出し直す。v275）
+  if (typeof renderSetDiffNotes === 'function') renderSetDiffNotes();   // 表を作ったときと①の設定が違うか（v277。計算のしかたの入／切も）
   if (_autoSaveTimer) clearTimeout(_autoSaveTimer);
   _autoSaveTimer = setTimeout(() => {
     if (typeof saveToStorage === 'function') saveToStorage();
@@ -67,6 +68,7 @@ function renderResultBand() {
   if (!AppState.generated) {
     el.innerHTML = '<span class="hint">シフトを生成すると、ここにエラーの件数が出ます。</span>';
     renderShortageNote();
+    renderSetDiffNotes();
     if (_shortPanel) closeShortPanel();
     return;
   }
@@ -86,6 +88,7 @@ function renderResultBand() {
     + `<button type="button" class="lv-chip lv-chip-sur lv-chip-btn calc-view-only${sur ? '' : ' is-zero'}" data-band-open="sur" aria-label="余 ${sur}コマ。余り・不足の内訳を見る"><span class="sur-sw" aria-hidden="true"></span>余<b>${sur}</b><span class="lv-unit">コマ</span></button>`
     + shortChip;
   renderShortageNote();                 // 帯の下の文（v265）
+  renderSetDiffNotes();                 // 表を作ったときと①の設定が違うか（v277）
   if (_shortPanel) scheduleShortageRefresh();   // 開いている理由の枠も数え直す
 }
 /** 違反の一覧から、人手の不足（人員不足の人数・公休を削った日数・有給を削った日数）を数える（v263。⑥の帯） */
@@ -886,6 +889,8 @@ function discardGenerateResult() {
   _reportDrawnKey = null;
   if (typeof _fixPlanNote !== 'undefined') _fixPlanNote = null;
   if (typeof clearTightAlerts === 'function') clearTightAlerts();   // 人手がきつくなる日の知らせも捨てる（前のデータの変更の話のため。v272）
+  if (typeof clearRuleLevelNotice === 'function') clearRuleLevelNotice();   // ルールの強弱を変えた知らせも（v277）
+  if (typeof renderSetDiffNotes === 'function') renderSetDiffNotes();
 }
 function syncGenerateResult() {
   if (typeof document === 'undefined') return;
@@ -1394,6 +1399,100 @@ function toggleRuleLevelsPanel() {
   if (isHidden) renderRuleLevels();
 }
 
+// ===== v277: ルールの強弱を変えたら、その欄のすぐ下に知らせる =====
+// 選んだあとに入力の場所が欄に残ったまま ↓ を押すと、知らせもなく次の値に変わって保存されていた（利用者の1月の
+// 「連勤中の時間帯切替」が「絶対」から「できれば」になっていた件）。マウス・指で選んだあとは欄から外す（下の guardSettingSelects）。
+// キーボードで変えたときも、マウスで変えたときも、ここで知らせる。「元に戻す」で前の値に戻す（保存も戻し、表があれば数え直す）。
+const RULE_LEVEL_WORD = { must: '絶対', should: 'できれば', off: 'OFF（使わない）' };
+let _rlNotice = null;   // { t, from, to, undone }
+/** いまの強弱（未設定なら本当の既定） */
+function ruleLevelNow(t) {
+  const cfg = AppState.settings.ruleLevels || {};
+  return cfg[t] || _ruleDefault(t);
+}
+/** 強弱を入れる（既定と同じなら未設定に戻す＝前の版と同じ形）。保存して、表があれば数え直す */
+function setRuleLevel(t, v) {
+  const cfg = AppState.settings.ruleLevels || (AppState.settings.ruleLevels = {});
+  if (v === _ruleDefault(t)) delete cfg[t]; else cfg[t] = v;
+  autoSave();
+  recheckAfterRuleChange(); // OFF にしたルールは検査で数えないので数え直す（表示中の分類も即反映）
+}
+/** 知らせを、そのルールの欄のすぐ下に置く（描き直しても置き直す）。いまの値が知らせと違えば出さない */
+function placeRuleLevelNotice() {
+  const container = document.getElementById('ruleLevelsInputs');
+  if (!container) return;
+  container.querySelectorAll('.rl-notice').forEach(n => n.remove());
+  const n = _rlNotice;
+  if (!n) return;
+  const now = ruleLevelNow(n.t);
+  if (now !== (n.undone ? n.from : n.to)) { _rlNotice = null; return; }   // ほかの所（エラー解消プランなど）で変わった
+  const sel = container.querySelector(`select[data-rule="${CSS.escape(n.t)}"]`);
+  const row = sel && sel.closest('.form-row');
+  if (!row) return;
+  const name = getViolationLabel(n.t);
+  const box = document.createElement('div');
+  box.className = 'rl-notice' + (n.undone ? ' is-undone' : '');
+  box.setAttribute('role', 'status');
+  box.tabIndex = -1;
+  if (n.undone) {
+    box.innerHTML = `<span>「${escapeHtml(name)}」を「${escapeHtml(RULE_LEVEL_WORD[n.from] || n.from)}」に戻しました。</span>`;
+  } else {
+    box.innerHTML = `<span>「${escapeHtml(name)}」を「${escapeHtml(RULE_LEVEL_WORD[n.from] || n.from)}」から「${escapeHtml(RULE_LEVEL_WORD[n.to] || n.to)}」にしました。</span>`
+      + `<button type="button" class="btn rl-undo">元に戻す</button>`;
+    box.querySelector('.rl-undo').addEventListener('click', () => {
+      const cur = _rlNotice;
+      if (!cur || cur.undone || ruleLevelNow(cur.t) !== cur.to) { placeRuleLevelNotice(); return; }
+      setRuleLevel(cur.t, cur.from);
+      cur.undone = true;
+      const s = container.querySelector(`select[data-rule="${CSS.escape(cur.t)}"]`);
+      if (s) s.value = cur.from;
+      const bs = document.getElementById('bsConflictNote');
+      if (bs) bs.style.display = (getRuleLevel('balance-diff') === 'must' && getRuleLevel('band-switch') === 'must') ? '' : 'none';
+      placeRuleLevelNotice();
+      // 入力の場所は知らせに置く（選ぶ欄に置くと、↓ でまた変わってしまう）
+      const nb = container.querySelector('.rl-notice'); if (nb) nb.focus({ preventScroll: true });
+    });
+  }
+  row.after(box);
+}
+/** 読込・取り込み・リセットのあとは、前のデータの知らせを捨てる */
+function clearRuleLevelNotice() { _rlNotice = null; placeRuleLevelNotice(); }
+
+// ===== v277: 選ぶとすぐ保存される選ぶ欄を、知らないうちに変えない =====
+// マウス・指で選んだあとは、入力の場所を欄から外す。選ばずに閉じた（同じ値を選んだ・Esc）ときも、続けて押した
+// ↑↓・PageUp/PageDown・Home/End・文字のキーでは値を変えず、欄から外して画面を送る（文字は欄の頭文字選びになるため止めるだけ）。
+// 開いている選ぶ欄の中のキーはページに届かないので、開いて選ぶのは今までどおり。
+// Tab で欄に入ったときは、今までどおりキーボードで変えられる（①のルールの強弱は上の知らせが出る）。
+const GUARD_SELECT_SEL = '#ruleLevelsInputs select[data-rule], select[data-rr], #panel-roles select[data-field="category"], '
+  + '#staffTableBody select[data-field], #skillsList select[data-skill-field]';
+function _guardSelectOf(t) { return (t && t.matches && t.matches(GUARD_SELECT_SEL)) ? t : null; }
+function guardSettingSelects() {
+  if (typeof document === 'undefined' || guardSettingSelects.done) return;
+  guardSettingSelects.done = true;
+  document.addEventListener('pointerdown', e => { const s = _guardSelectOf(e.target); if (s) s._ssPtr = true; }, true);
+  document.addEventListener('focusout', e => { const s = _guardSelectOf(e.target); if (s) s._ssPtr = false; }, true);
+  document.addEventListener('change', e => {
+    const s = _guardSelectOf(e.target);
+    if (s && s._ssPtr) setTimeout(() => { if (document.activeElement === s) s.blur(); }, 0);
+  });
+  document.addEventListener('keydown', e => {
+    const s = _guardSelectOf(e.target);
+    if (!s || !s._ssPtr || e.altKey || e.ctrlKey || e.metaKey) return;
+    const k = e.key;
+    const step = { ArrowDown: 40, ArrowUp: -40, PageDown: 'pd', PageUp: 'pu', Home: 'top', End: 'end' }[k];
+    const letter = k && k.length === 1 && k !== ' ';
+    if (step == null && !letter) return;
+    e.preventDefault();
+    s.blur();
+    if (step == null) return;
+    const h = window.innerHeight || 600;
+    if (step === 'top') window.scrollTo(0, 0);
+    else if (step === 'end') window.scrollTo(0, document.documentElement.scrollHeight);
+    else window.scrollBy(0, step === 'pd' ? h * 0.85 : step === 'pu' ? -h * 0.85 : step);
+  }, true);
+}
+guardSettingSelects();
+
 function renderRuleLevels() {
   const container = document.getElementById('ruleLevelsInputs');
   if (!container) return;
@@ -1439,16 +1538,17 @@ function renderRuleLevels() {
   showBsNote();
   container.querySelectorAll('select[data-rule]').forEach(el => {
     el.addEventListener('change', e => {
-      const t = e.target.dataset.rule, def = e.target.dataset.def, v = e.target.value;
-      if (v === def) delete AppState.settings.ruleLevels[t]; // 既定と同じなら未設定に戻す（空=従来）
-      else AppState.settings.ruleLevels[t] = v;
-      autoSave();
-      recheckAfterRuleChange(); // OFF にしたルールは検査で数えないので数え直す（表示中の分類も即反映）
+      const t = e.target.dataset.rule, v = e.target.value;
+      const from = ruleLevelNow(t);
+      setRuleLevel(t, v);
+      // v277: 変えたら、その欄のすぐ下に知らせと「元に戻す」（続けて変えたら、最後の変更に置き換える）
+      if (from !== v) { _rlNotice = { t, from, to: v, undone: false }; placeRuleLevelNotice(); }
       showBsNote();
       if ((t === 'balance-diff' || t === 'band-switch') && v === 'must' && bsBoth())
         toast('「早遅バランスのずれ」と「早遅の切り替え回数」が両方「絶対」です。ぶつかることがあるので、どちらか一方を「できれば」にしてください。', 'warning', 8000);
     });
   });
+  placeRuleLevelNotice();
   container.querySelectorAll('input[data-rulenum]').forEach(el => {
     el.addEventListener('change', e => {
       const key = e.target.dataset.rulenum;
@@ -4905,8 +5005,11 @@ function applySomuReorderAfterGenerate() {
   AppState.violations = r.violations;
   return r.swaps.length;
 }
-/** 生成した直後の表を控える（生成・途中から作り直しのあと） */
-function genBaseTake() {
+/**
+ * 生成した直後の表を控える（生成・途中から作り直しのあと）。
+ * setSnap（v277）: 表を作り始めたときの①の設定（genSettingsSnap）。無ければ、いまの設定を控える
+ */
+function genBaseTake(setSnap) {
   AppState.genBase = {
     at: new Date().toISOString(),
     version: ((document.getElementById('appVersion') || {}).textContent || '').trim(),
@@ -4915,9 +5018,140 @@ function genBaseTake() {
     fixed: JSON.parse(JSON.stringify(AppState.fixedShifts || {})),
     vsum: _editVsum(AppState.violations || checkViolations(AppState.shifts)),
     inputFp: genInputFp(),   // 表が古くなったか（余の使い道で使う）
+    setSnap: setSnap || genSettingsSnap(),   // v277: 表を作ったときの①の設定（あとで違えば知らせる）
   };
   AppState.editLog = [];
   renderEditSummary();
+  renderSetDiffNotes();
+}
+
+// ===== v277: 表を作ったときと①の設定が違うことを出す =====
+// 「古い表」の判定（genInputFp）とは別。genInputFp は変えない（余の使い道などの動きを変えないため）。
+// 控え（genBase.setSnap）が無い前の版のデータでは、何も出さない。
+// 項目: [設定の名前, 画面の名前, 種類（'n'=数・'b'=入／切）, 'calc'=エラーの数え方には効かないもの]
+const GEN_SET_FIELDS = [
+  ['maxConsecutive',    () => '連勤上限',                                       'n', '日'],
+  ['forbidLateEarly',   () => '遅→早の禁止',                                    'b'],
+  ['penaltySingleOff',  () => '単発休みのペナルティ',                            'b'],
+  ['pairRestTarget',    () => '連休の目安回数',                                  'n', '回'],
+  ['maxBandSwitch',     () => '早遅の切り替え回数（上限）',                       'n', '回'],
+  ['maxConsecutiveOff', () => `「${getViolationLabel('long-rest')}」の上限`,      'n', '日'],
+  ['balanceTolerance',  () => `「${getViolationLabel('balance-diff')}」の許容`,   'n', '日'],
+  ['somuAutoSwap',      () => '表を作ったあとに、総務の順番に入れ替える',        'b', null, 'calc'],
+  ['tieredOptimize',    () => '段階的に仕上げる',                                'b', null, 'calc'],
+  ['parallelSolve',     () => '複数パターンを同時に試す',                        'b', null, 'calc'],
+];
+const GEN_SET_SPECIAL = [['replacement', '入れ替え日', 'replacementDays'], ['renewal', '新装日', 'renewalDays'], ['delivery', '搬入日', 'deliveryDays']];
+/** 設定の値を、アプリが読むときと同じ意味にそろえる（"4" と 4 を同じに。未設定の入／切は既定に） */
+function _genSetVal(key) {
+  const s = AppState.settings || {};
+  const v = s[key];
+  switch (key) {
+    case 'forbidLateEarly': case 'penaltySingleOff': return !!v;
+    case 'somuAutoSwap': case 'tieredOptimize': case 'parallelSolve': return v !== false;
+    case 'pairRestTarget': return parseInt(v) || 0;
+    case 'maxBandSwitch': { const n = parseInt(v != null ? v : 2, 10); return Number.isFinite(n) ? n : 2; }
+    case 'maxConsecutiveOff': { const n = parseInt(v); return n > 0 ? n : 3; }
+    default: { const n = Number(v); return (v === '' || v == null || !Number.isFinite(n)) ? (v == null ? null : String(v)) : n; }
+  }
+}
+/** いまの①の設定の控え（ルールの強弱・数・入／切・特別日・必要人数のルール） */
+function genSettingsSnap() {
+  const levels = {};
+  RULE_LEVEL_META.forEach(r => { if (!r.locked) levels[r.t] = ruleLevelNow(r.t); });
+  const nums = {};
+  GEN_SET_FIELDS.forEach(f => { nums[f[0]] = _genSetVal(f[0]); });
+  const special = {};
+  GEN_SET_SPECIAL.forEach(([k]) => {
+    special[k] = Object.keys(AppState.specialDays || {}).filter(d => AppState.specialDays[d] === k)
+      .map(Number).filter(Number.isFinite).sort((a, b) => a - b);
+  });
+  // 必要人数のルールは、番号（id）を除いた中身で比べる（同じルールを消して入れ直しても同じ）
+  const rules = ((AppState.settings || {}).reqRules || []).map(r => { const o = Object.assign({}, r); delete o.id; return o; });
+  return { v: 1, levels, nums, special, reqRules: JSON.stringify(rules) };
+}
+/** 表を作ったときの控えと、いまの設定の違い。[{ name, from, to, calc }]（控えが無い・別の月・表が無いときは []） */
+function genSettingsDiff() {
+  const gb = AppState.genBase;
+  if (!gb || !gb.setSnap || typeof genTableState !== 'function' || genTableState() === 'none') return [];
+  // 取り込んだファイルの控えの形がおかしくても止まらないように、入れ物の形を確かめてから読む
+  const obj = o => !!o && typeof o === 'object' && !Array.isArray(o);
+  if (!obj(gb.setSnap)) return [];
+  const a = gb.setSnap, b = genSettingsSnap(), out = [];
+  RULE_LEVEL_META.forEach(r => {
+    if (r.locked || !obj(a.levels) || !(r.t in a.levels)) return;
+    const x = a.levels[r.t], y = b.levels[r.t];
+    if (x !== y) out.push({ name: getViolationLabel(r.t), from: RULE_LEVEL_WORD[x] || x, to: RULE_LEVEL_WORD[y] || y, calc: false,
+                            go: { more: true, levels: true, sel: `#ruleLevelsInputs select[data-rule="${CSS.escape(r.t)}"]` } });
+  });
+  GEN_SET_FIELDS.forEach(([key, nm, kind, unit, calc]) => {
+    if (!obj(a.nums) || !(key in a.nums)) return;
+    const x = a.nums[key], y = b.nums[key];
+    if (x === y) return;
+    const w = v => kind === 'b' ? (v ? '入' : '切') : (v == null ? 'なし' : `${v}${unit || ''}`);
+    // 連休の上限・早遅バランスの許容は「ルールごとの強弱」の中、計算のしかたは「詳しい設定」の中、ほかは①の上の欄
+    const inLevels = key === 'maxConsecutiveOff' || key === 'balanceTolerance';
+    out.push({ name: nm(), from: w(x), to: w(y), calc: calc === 'calc',
+               go: inLevels ? { more: true, levels: true, sel: `#ruleLevelsInputs input[data-rulenum="${key}"]` }
+                            : { more: key === 'tieredOptimize' || key === 'parallelSolve', sel: '#' + key } });
+  });
+  GEN_SET_SPECIAL.forEach(([k, nm, id]) => {
+    if (!obj(a.special) || !Array.isArray(a.special[k])) return;
+    const x = a.special[k].join('・'), y = (b.special[k] || []).join('・');
+    if (x !== y) out.push({ name: nm, from: x ? x + '日' : 'なし', to: y ? y + '日' : 'なし', calc: false, go: { sel: '#' + id } });
+  });
+  if (typeof a.reqRules === 'string' && a.reqRules !== b.reqRules)
+    out.push({ name: '必要人数のルール', from: '', to: '', calc: false, changed: true, go: { more: true, sel: '#reqRuleList' } });
+  return out;
+}
+/** 違いの文（無ければ ''）。⑥の帯の下と⑤に同じ文を出す */
+function genSettingsDiffText(diff) {
+  if (!diff || !diff.length) return '';
+  const shown = diff.slice(0, 4).map(d => d.changed ? `${d.name}：変わっています` : `${d.name}：${d.from} → ${d.to}`);
+  const more = diff.length > 4 ? `、ほか${diff.length - 4}件` : '';
+  const counts = diff.some(d => !d.calc);
+  return `表を作ったときと設定が違います（${shown.join('、')}${more}）。`
+    + (counts ? 'いまの表のエラーは、新しい設定で数えています。' : 'エラーの数え方は変わりません。')
+    + '新しい設定で作るには、作り直してください。';
+}
+/** ⑥の帯の下（#setDiffNote6）と⑤（#setDiffNote5）に出す・消す */
+function renderSetDiffNotes() {
+  if (typeof document === 'undefined') return;
+  const text = genSettingsDiffText(genSettingsDiff());
+  ['setDiffNote6', 'setDiffNote5'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (!text) { if (!el.hidden) { el.hidden = true; el.innerHTML = ''; el.dataset.text = ''; } return; }
+    if (el.dataset.text === text && !el.hidden) return;   // 同じ文なら描き直さない（入力の場所を動かさない）
+    el.dataset.text = text;
+    el.innerHTML = `<p>${uiIcon('soft')}<span>${escapeHtml(text)}</span></p>`
+      + `<div class="sdn-btns"><button type="button" class="btn calc-view-only" data-sdn-go="1">①で設定を見る</button></div>`;
+    el.hidden = false;
+  });
+}
+/** 「①で設定を見る」: ①を開き、要るなら「詳しい設定」と「ルールごとの強弱」も開いて、違う所（最初の1つ）へ送る。何も変えない */
+function openSettingsForDiff() {
+  const first = genSettingsDiff()[0];
+  const tab = document.querySelector('.tab[data-tab="settings"]');
+  if (tab) tab.click();
+  if (!first || !first.go) return;
+  const more = document.getElementById('settingsMore');
+  if (first.go.more && more && !more.open) more.open = true;
+  const panel = document.getElementById('ruleLevelsPanel');
+  if (first.go.levels && panel && (panel.style.display === 'none' || panel.style.display === '')) toggleRuleLevelsPanel();
+  setTimeout(() => {
+    const target = document.querySelector(first.go.sel);
+    const row = target && (target.closest('.form-row, .set-row') || target);
+    if (!row) return;
+    row.scrollIntoView({ block: 'center' });
+    row.classList.add('cm-flash'); setTimeout(() => row.classList.remove('cm-flash'), 2400);
+  }, 60);
+}
+if (typeof document !== 'undefined') {
+  document.addEventListener('click', e => {
+    const b = e.target && e.target.closest && e.target.closest('[data-sdn-go]');
+    if (b) openSettingsForDiff();
+  });
 }
 /** 操作の前後の表を比べて、変わったマスを記録する（src: 手・自動修正・余の解消・修正案） */
 function noteEdits(src, beforeShifts) {

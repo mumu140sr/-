@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>シフト作成の手引き｜シフト自動生成アプリ</title>
-<link rel="icon" href="favicon.svg?v=276" type="image/svg+xml">
-<link rel="icon" href="favicon-32.png?v=276" sizes="32x32" type="image/png">
-<link rel="icon" href="favicon-16.png?v=276" sizes="16x16" type="image/png">
-<link rel="apple-touch-icon" href="apple-touch-icon.png?v=276">
+<link rel="icon" href="favicon.svg?v=277" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png?v=277" sizes="32x32" type="image/png">
+<link rel="icon" href="favicon-16.png?v=277" sizes="16x16" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=277">
 <script>
 /* アプリと同じ明暗で出す（アプリで選んだものを使い、無ければパソコンの設定に合わせる。app.v6.js と同じ決め方） */
 (function () {
@@ -19,7 +19,7 @@
 })();
 </script>
 <!-- 色・アイコン・エラーの札・マスの見本は、アプリの変数と部品（css/style.css）をそのまま使う -->
-<link rel="stylesheet" href="css/style.css?v=276" />
+<link rel="stylesheet" href="css/style.css?v=277" />
 <style>
 /* ===== 手引きだけの見た目（m- で始まる名前。アプリの画面には効かない） ===== */
 body.m-body { font-size: 16px; line-height: 1.8; }
@@ -304,6 +304,8 @@ table.m-table { width: 100%; border-collapse: collapse; }
           <li>「<span class="m-ui">詳しい設定</span>」は、ふだんはそのままでよいです。</li>
           <li>6連勤以上は、連勤上限をいくつにしても、いちばん重いエラーです。</li>
           <li>ここの設定を変えると、いまの <span class="m-tab" data-n="6">シフト表</span> のエラーをその場で数え直します。表そのものは変わらないので、新しい設定で作るには生成し直します。</li>
+          <li>表を作ったあとにここの設定を変えると、<span class="m-tab" data-n="6">シフト表</span> の帯の下と <span class="m-tab" data-n="5">自動生成</span> に「<span class="m-msg" data-pat="表を作ったときと設定が違います（◯）。">表を作ったときと設定が違います（連勤中の時間帯切替：絶対 → できれば）。</span>」と出ます。思っていない変更なら、設定を元に戻すと消えます。新しい設定のまま作り直しても消えます。<span class="m-btn">①で設定を見る</span> で、違う所へ移れます。</li>
+          <li>選ぶ欄（「<span class="m-ui">ルールごとの強弱（ON/OFF）</span>」など）は、マウスや指で選んだあと、入力の場所が欄から外れます。そのあと <span class="m-key">↓</span> を押しても値は変わらず、画面が送られます。<span class="m-key">Tab</span> で欄に入ったときは、今までどおり <span class="m-key">↑</span> <span class="m-key">↓</span> で選べます。</li>
           <li>「<span class="m-ui">必要人数のルール</span>」や特別日を変えて、その日の「<span class="m-ui">あと何人休めるか</span>」（<span class="m-tab" data-n="4">希望休入力</span> の表のいちばん下の行）がマイナス・0になる日や、1以下の日が続く所が新しくできると、この画面の下に知らせが出ます。<span class="m-btn">④で日ごとの数を見る</span> で、その日の数を見られます（くわしくは <span class="m-tab" data-n="4">希望休入力</span> の説明）。</li>
         </ul></dd>
       </dl>
@@ -325,7 +327,7 @@ table.m-table { width: 100%; border-collapse: collapse; }
           <li>「<span class="m-ui">詳しい設定</span>」の中：
             <ul>
               <li>「<span class="m-ui">計算のしかた</span>」：ふだんはそのまま（両方オン）にします。</li>
-              <li>「<span class="m-ui">ルールごとの強弱（ON/OFF）</span>」：ルールごとに「<span class="m-ui">絶対</span>」「<span class="m-ui">できれば</span>」「<span class="m-ui">OFF（使わない）</span>」を選べます。人員不足・公休数不足・連勤超過・担当外シフト・日ごとに要るスキルは変えられません。</li>
+              <li>「<span class="m-ui">ルールごとの強弱（ON/OFF）</span>」：ルールごとに「<span class="m-ui">絶対</span>」「<span class="m-ui">できれば</span>」「<span class="m-ui">OFF（使わない）</span>」を選べます。人員不足・公休数不足・連勤超過・担当外シフト・日ごとに要るスキルは変えられません。選ぶと、その欄のすぐ下に「<span class="m-msg" data-pat="「◯」を「◯」から「◯」にしました。">「連勤中の時間帯切替」を「絶対」から「できれば」にしました。</span>」と <span class="m-btn">元に戻す</span> が出ます。<span class="m-btn">元に戻す</span> を押すと前の強さに戻り、保存も戻ります（表があれば、エラーを数え直します）。</li>
               <li>「<span class="m-ui">必要人数のルール</span>」：「入れ替え日は遅番を2人」のように、条件で人数を決めます。月が変わっても、日付が自動で決まります。</li>
             </ul>
           </li>
@@ -521,6 +523,7 @@ table.m-table { width: 100%; border-collapse: collapse; }
         <dt>気をつけること</dt><dd><ul>
           <li>マスを押して変えたマスは、固定されます。作り直しても動きません。</li>
           <li><span class="m-btn"><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg>元に戻す</span> は、ページを読み込み直すと使えません。</li>
+          <li>帯の下に「<span class="m-msg" data-pat="表を作ったときと設定が違います（◯）。">表を作ったときと設定が違います（◯◯：絶対 → できれば）。</span>」と出たら、表を作ったあとに <span class="m-tab" data-n="1">基本設定</span> の設定が変わっています。エラーは新しい設定で数えています。<span class="m-btn">①で設定を見る</span> で確かめ、思っていない変更なら元に戻します。新しい設定で作るには、作り直します。</li>
           <li>表の下の必要人数の行の数字は、打って <span class="m-key">Enter</span> で次の日、<span class="m-key">↑</span> <span class="m-key">↓</span> で上・下の行へ移ります。<span class="m-key">Shift</span> を押しながら日をクリックすると、何日かまとめて入れられます（<a href="#reqinput">日別の人数を続けて入れるとき</a>）。</li>
           <li>表の下の必要人数の行で人数を変えて、その日の「<span class="m-ui">あと何人休めるか</span>」（<span class="m-tab" data-n="4">希望休入力</span> の表のいちばん下の行）がマイナス・0になる日や、1以下の日が続く所が新しくできると、この画面の下に知らせが出ます。<span class="m-btn">④で日ごとの数を見る</span> で、その日の数を見られます（くわしくは <span class="m-tab" data-n="4">希望休入力</span> の説明）。</li>
         </ul></dd>

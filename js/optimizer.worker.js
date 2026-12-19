@@ -5,7 +5,7 @@
 
 // data.js と optimizer.js を Worker スコープに取り込む
 // importScripts は Worker 専用 API
-self.importScripts('data.js?v=276', 'optimizer.js?v=276');
+self.importScripts('data.js?v=277', 'optimizer.js?v=277');
 
 /**
  * メインスレッドからのリクエスト受信

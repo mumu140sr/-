@@ -117,6 +117,14 @@ const norm = s => String(s || '').replace(/\s+/g, '');
     // ①「早遅の切り替え回数（上限）」の欄の下の文（v275）: この状態の中だけ「早遅の切り替え回数」を OFF にし、欄に使えない数を入れる
     bswoff:    async p => { await p.evaluate(() => { AppState.settings.ruleLevels = Object.assign({}, AppState.settings.ruleLevels, { 'band-switch': 'off' }); renderBandSwitchNote(); });
                             await p.fill('#maxBandSwitch', '1.5'); await p.press('#maxBandSwitch', 'Tab'); await p.waitForTimeout(300); },
+    // ①「ルールごとの強弱」を変えたときの知らせと、⑥・⑤の「表を作ったときと設定が違います」（v277）
+    setdiff:   async p => { await p.evaluate(() => { document.getElementById('settingsMore').open = true; toggleRuleLevelsPanel(); });
+                            const sel = 'select[data-rule="category-switch"]';
+                            const v = await p.inputValue(sel); await p.selectOption(sel, v === 'must' ? 'should' : 'must'); await p.waitForTimeout(400); },
+    rlundo:    async p => { await p.evaluate(() => { document.getElementById('settingsMore').open = true; toggleRuleLevelsPanel(); });
+                            const sel = 'select[data-rule="category-switch"]';
+                            const v = await p.inputValue(sel); await p.selectOption(sel, v === 'must' ? 'should' : 'must'); await p.waitForTimeout(300);
+                            await p.click('.rl-undo'); await p.waitForTimeout(300); },
     // 日ごとに要るスキル（v264）: 指定が1つある状態の一覧（「外す」）と欄
     dayskill:  async p => { await p.click('.tab[data-tab="roles"]');
                             await p.evaluate(() => { const n = (AppState.skills[0] || {}).name; if (n) AppState.dailyShiftSkills = { [getWorkShiftKeys()[0]]: { 3: [n] } };

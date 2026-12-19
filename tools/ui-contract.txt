@@ -401,3 +401,11 @@ disabled	btnUndo	HTML	1	updateHistoryButtons
 disabled	btnRedo	HTML	1	updateHistoryButtons
 id	btnSomuReorder	HTML	1	app.v6.js
 id	somuAutoSwap	HTML	1	ui.v6.js
+id	setDiffNote6	HTML	1	ui.v6.js 表を作ったときと①の設定が違うとき（v277）
+id	setDiffNote5	HTML	1	ui.v6.js 表を作ったときと①の設定が違うとき（v277）
+id	settingsMore	HTML	1	ui.v6.js 「①で設定を見る」が開く（v277）
+id	ruleLevelsPanel	HTML	1	ui.v6.js 「①で設定を見る」が開く（v277）
+id	reqRuleList	HTML	1	ui.v6.js 「①で設定を見る」が送る先（v277）
+class	rl-notice	JS	0	ui.v6.js ルールの強弱を変えた知らせ（v277）
+class	rl-undo	JS	0	ui.v6.js 知らせの「元に戻す」（v277）
+data	data-sdn-go	JS	0	ui.v6.js 「①で設定を見る」（v277）

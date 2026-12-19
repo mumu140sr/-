@@ -1182,6 +1182,8 @@ function setupGeneratePanel() {
     // C11: ここより前に await を入れない。途中から作り直すは、鍵を返してすぐこの関数を呼び、
     // ここで鍵を取り直す（間に await があると、その間にほかの計算が鍵を取れてしまう）。
     if (!calcBegin('生成')) { if (typeof opts.onAbort === 'function') opts.onAbort(); return; }
+    // v277: 表を作るときの①の設定を控える（できた表の genBase に入れ、あとで設定が変わったら知らせる。計算の中身には使わない）
+    const genSetSnap = (typeof genSettingsSnap === 'function') ? genSettingsSnap() : null;
     setBusy(true);
     if (btnCancel) btnCancel.style.display = 'inline-block';
     // C1: 中止・失敗したときは、始める前に出ていたレポートと案内（レポートの中の箱）を出し直す
@@ -1254,7 +1256,7 @@ function setupGeneratePanel() {
       else if (typeof resetShiftHistory === 'function') resetShiftHistory();
       // 生成した直後の表を控える（途中から作り直したときも撮り直す）。
       // このあと手などで変えたマスを「生成から変えたマス」として数える。
-      if (typeof genBaseTake === 'function') genBaseTake();
+      if (typeof genBaseTake === 'function') genBaseTake(genSetSnap);
       // A6・C1: この文は、いまの表のもの（表か違反の種類ごとの件数が変わったら syncGenerateResult が隠す）
       if (typeof stampGenerateText === 'function') stampGenerateText();
       $report.style.display = 'block';
