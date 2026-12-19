@@ -5004,7 +5004,9 @@ function daySkillSlotMax(groups, sk, bandKeys, d, min) {
  * 増える案だけを返す（同じ役に必要より多く決まっていれば、1人抜けても枠は空かない）。移し先は、担当していて、まだ枠が空いていて、
  * その日に要るスキル（日ごとに要るスキル）を持っている役割だけ。どの案を出すかは、作る前の見込みが数え直して決める（_lbResolveFixes）
  */
-function maxSkillInBand(g, sk, bandKeys, d, wantOptions) {
+// keyOf（v276。無ければ今までどおり）: まだ役割が決まっていない保有者 s が役割 k に入れるか。作る前の見込みで、月の初めに
+// 前の月の続きで問題なく入れない保有者を外して数えるときに使う
+function maxSkillInBand(g, sk, bandKeys, d, wantOptions, keyOf) {
   const need = {}, fixedCnt = {};   // 役割 → 必要人数・希望/固定で決まっている人数
   const pinned = [];                // その日、役割が確定している保有者でない人
   bandKeys.forEach(k => { need[k] = getDayReq(g.reqs, g.dailyReqs || {}, k, d); fixedCnt[k] = 0; });
@@ -5031,7 +5033,7 @@ function maxSkillInBand(g, sk, bandKeys, d, wantOptions) {
 
   // 増加路法で「保有者を何人まで枠に入れられるか」を求める（v267 の直し: 前は入れる役割が少ない人から順に当てはめていて、
   // P が遅責か遅・Q が遅責か遅総務（遅総務は0人）の日に、P を遅責へ入れて Q が入れず、2人入れるのに1人と数えていた）
-  const who = pool.map(s => ({ keys: bandKeys.filter(k => (s.allowedShifts || []).includes(k)) }));
+  const who = pool.map(s => ({ keys: bandKeys.filter(k => (s.allowedShifts || []).includes(k) && (!keyOf || keyOf(s, k))) }));
   const count = (cnt) => _fillSlots(who, bandKeys.map(k => [k, Math.max(0, need[k] - cnt[k])]));
   const max = fixedHolders + count(fixedCnt);
   const options = [];
@@ -5120,6 +5122,187 @@ function analyzeDayMargins() {
   return out;
 }
 
+// ── 月の初めの日に、前の月の続きで「問題なく入れない」人（v276。作る前の見込み） ──
+// ・前の月の最後の日が遅番の仲間の人は、1日に早番の仲間へ入ると「遅→早（休みなし）」（検査と同じく、キャストは数えない。
+//   「遅→早の禁止」が入で、ルールが OFF でないとき）。
+// ・前の月からの連勤が、その人の連勤の上限（6連勤以上はコンプラ違反なので5日まで）に届いている人は、続けて出ると「連勤超過」。
+// ・決まった出勤（希望・🔒）の人は今までどおり数える（その人のエラーは、別の理由で出ている）。連勤が上限を超えると分かって
+//   いる人（excused: ④''・⑤・⑤b）は、連勤では止めない（その人の連勤超過は、もう数えているかもしれないため）。
+// 見込みは作れる表より多く言ってはいけないので、分からない所は「入れる」側に倒して数える。
+const _LB_MS_DAYS = 6;   // 前の月の続きが効くのは、上限（5日まで）を超えない範囲＝月の初めの6日まで
+function _lbMsPeople(g, shiftKeys, days, excused) {
+  const CD = (typeof COMPLIANCE_CONS_DAYS !== 'undefined') ? COMPLIANCE_CONS_DAYS : 6;
+  const leLv = getRuleLevel('late-early');
+  const leOn = !!AppState.settings.forbidLateEarly && leLv !== 'off';
+  const B = Math.min(days, _LB_MS_DAYS);
+  return g.staff.map(s => {
+    const pe = getPrevMonthEnd(s);
+    const p = pe.cons || 0;
+    const capRaw = getMaxConsFor(s);
+    const L = Math.min(capRaw, CD - 1);
+    const le = leOn && p > 0 && getStaffDepartment(s) !== 'cast' && isLate(pe.lastShift);
+    // 日の状態: -1 休み確定 / 1 出勤確定（🔒・出勤の希望・研修・半休）/ 0 空き。fixK は決まった役割（⑦ の数え方と同じ）
+    const st = [0], fixK = [''];
+    for (let d = 1; d <= B; d++) {
+      const x = staffDayState(s, d);
+      const rq = (AppState.fixedShifts[s.id] || {})[d] || (AppState.requests[s.id] || {})[d] || '';
+      fixK[d] = '';
+      if (typeof isHalfWork === 'function' && isHalfWork(rq)) st[d] = 1;
+      else if (x === 'off') st[d] = -1;
+      else if (x === 'training') st[d] = 1;
+      else if (x.indexOf('fixed:') === 0) { const k = x.slice(6); if (isWork(k)) { st[d] = 1; fixK[d] = k; } else st[d] = -1; }
+      else st[d] = 0;
+    }
+    const keysOn = [null];
+    for (let d = 1; d <= B; d++) keysOn[d] = st[d] === 0 ? (s.allowedShifts || []).filter(k => shiftKeys.includes(k) && hasDaySkill(s, k, d)) : [];
+    return { s, p, L, capRaw, le, leMust: le && leLv === 'must', consOn: p > 0 && !excused.has(s.id), st, fixK, keysOn };
+  });
+}
+// 1日〜b日に、前の月からの連勤だけを考えて、空いている日に最大何日出られるか（usable(d): その日入れる枠があれば 1）。
+// 月の中の連勤の上限は数えない（一度休めば、あとは何日でも出られるとする＝多めに数える）
+function _lbMsDays(P, b, usable) {
+  if (!P.consOn) { let n = 0; for (let d = 1; d <= b; d++) if (P.st[d] === 0) n += usable(d); return n; }
+  const NEG = -1e9, L = P.L;
+  let A = new Array(L + 1).fill(NEG), R = NEG;   // A[r]: 前の月から続く連勤の途中（r 日続いている） / R: 一度休んだあと
+  A[Math.min(P.p, L)] = 0;
+  for (let d = 1; d <= b; d++) {
+    const nA = new Array(L + 1).fill(NEG), u = usable(d);
+    let nR = NEG;
+    const bestA = Math.max(...A);
+    if (P.st[d] === -1) nR = Math.max(R, bestA);
+    else if (P.st[d] === 1) {
+      nR = R;
+      // 決まった出勤だけで上限を超えるなら、そのエラーは別に数えているので、ここからは止めない
+      for (let r = 0; r <= L; r++) if (A[r] > NEG) { if (r + 1 <= L) nA[r + 1] = Math.max(nA[r + 1], A[r]); else nR = Math.max(nR, A[r]); }
+    } else {
+      nR = Math.max(R, bestA, R > NEG ? R + u : NEG);
+      for (let r = 0; r < L; r++) if (A[r] > NEG) nA[r + 1] = Math.max(nA[r + 1], A[r] + u);
+    }
+    A = nA; R = nR;
+  }
+  return Math.max(R, ...A);
+}
+// その人が d 日に、前の月の続きのせいで、決まっていない出勤をすると連勤超過になるか（d 日より前がすべて決まった出勤のときだけ）
+function _lbMsConsBlocked(P, d) {
+  if (!P.consOn || P.st[d] !== 0) return false;
+  if (d === 1) return P.p >= P.L;
+  for (let x = 1; x < d; x++) if (P.st[x] !== 1) return false;
+  return P.p + d - 1 === P.L;   // 決まった出勤だけでもう超えているなら、そのエラーは別に数えている
+}
+// 人の名前の並べ方（8人まで）
+function _lbMsNames(list) {
+  return list.slice(0, 8).map(n => n + 'さん').join('・') + (list.length > 8 ? ` ほか${list.length - 8}人` : '');
+}
+// 問題なく入れない理由の文（人ごと）。b は数えた期間の最後の日
+function _lbMsWhyText(ppl, b) {
+  const le = ppl.filter(x => x.why === 'le').map(x => x.P.s.name);
+  const parts = [];
+  if (le.length) parts.push(`${_lbMsNames(le)}は前の月の最後の日が遅番なので、1日に早番に入ると「遅→早（休みなし）」になります`);
+  // 連勤の人は、前の月からの連勤・上限・出られる日数が同じ人をまとめる
+  const grp = new Map();
+  ppl.filter(x => x.why === 'cons').forEach(({ P, max }) => {
+    const lim = P.capRaw <= P.L ? `連勤の上限（${P.capRaw}日）を超えます` : '6連勤以上（コンプラ違反）になります';
+    const key = `${P.p}|${lim}|${max == null ? '' : max}`;
+    if (!grp.has(key)) grp.set(key, { p: P.p, lim, max, names: [] });
+    grp.get(key).names.push(P.s.name);
+  });
+  grp.forEach(({ p, lim, max, names }) => {
+    if (b === 1 || max == null) parts.push(`${_lbMsNames(names)}は前の月から${p}連勤なので、1日に出ると${lim}`);
+    else parts.push(`${_lbMsNames(names)}は前の月から${p}連勤なので、1日〜${b}日に続けて出ると${lim}（1人あたり、問題なく出られるのは最大${max}日）`);
+  });
+  return parts.join('。');
+}
+/**
+ * 部門 g の、月の初めの日の人数（役割・時間帯・その日の合計をまとめて）。1日〜b日（b は6日まで）の枠を、全員なら埋められるのに、
+ * 問題なく入れる人だけでは埋められなければ返す（must: 「絶対」のエラーが最低1件。soft: 「遅→早（休みなし）」が「できれば」の人を
+ * 外すと足りない＝お知らせ）。数え方は、人（出られる日数）→ 人×日（1日1つ）→ 日×枠（必要人数から決まって入っている人を引いた数）の
+ * 最大流。出られる日数は前の月からの連勤だけを考え、どの日に出るかまでは見ない（多めに数える）。
+ */
+function _lbMonthStartGroup(g, shiftKeys, days, dayReq, ppl) {
+  const B = Math.min(days, _LB_MS_DAYS);
+  const rem = [null], fixedCnt = [null];
+  for (let d = 1; d <= B; d++) {
+    rem[d] = {}; fixedCnt[d] = {};
+    shiftKeys.forEach(k => { fixedCnt[d][k] = 0; });
+    ppl.forEach(P => { if (P.st[d] === 1 && P.fixK[d] && fixedCnt[d][P.fixK[d]] != null) fixedCnt[d][P.fixK[d]]++; });
+    shiftKeys.forEach(k => { rem[d][k] = Math.max(0, dayReq(k, d) - fixedCnt[d][k]); });
+  }
+  const blockLE = (P, variant) => variant === 'must' ? P.leMust : variant === 'soft' ? P.le : false;
+  const usableKeys = (P, d, variant) => P.keysOn[d].filter(k => rem[d][k] > 0 && !(d === 1 && blockLE(P, variant) && isEarlyCategory(k)));
+  const flow = (b, variant) => {
+    const slotId = {}; let n = 2;
+    const pid = ppl.map(() => n++);
+    const edges = [];
+    ppl.forEach((P, i) => {
+      const u = (d) => usableKeys(P, d, variant).length ? 1 : 0;
+      const capP = variant === 'all' ? _lbMsDays(Object.assign({}, P, { consOn: false }), b, u) : _lbMsDays(P, b, u);
+      if (!(capP > 0)) return;
+      edges.push([0, pid[i], capP]);
+      for (let d = 1; d <= b; d++) {
+        const ks = usableKeys(P, d, variant);
+        if (!ks.length) continue;
+        const pd = n++;
+        edges.push([pid[i], pd, 1]);
+        ks.forEach(k => {
+          const sk = d + '|' + k;
+          if (slotId[sk] == null) { slotId[sk] = n++; edges.push([slotId[sk], 1, rem[d][k]]); }
+          edges.push([pd, slotId[sk], 1]);
+        });
+      }
+    });
+    return _maxFlow(n, edges, 0, 1);
+  };
+  const out = {};
+  for (let b = 1; b <= B; b++) {
+    let need = 0;
+    for (let d = 1; d <= b; d++) shiftKeys.forEach(k => { need += rem[d][k]; });
+    if (!(need > 0)) continue;
+    const all = flow(b, 'all');
+    if (all < need) continue;   // 全員でも足りない日は、前からある理由（人員不足）の話
+    if (!out.must) { const m = flow(b, 'must'); if (m < need) out.must = { b, need, have: m }; }
+    if (!out.must && !out.soft) { const sf = flow(b, 'soft'); if (sf < need) out.soft = { b, need, have: sf }; }
+    if (out.must) break;
+  }
+  const res = out.must || out.soft;
+  if (!res) return null;
+  const variant = out.must ? 'must' : 'soft';
+  // 文: 1日だけなら、足りない役割（無ければ時間帯・その日の合計）と、問題なく入れない人。何日かにまたがるなら、その期間の合計
+  const b = res.b;
+  let item = null;
+  if (b === 1) {
+    // その枠に1日に入れる人（must・soft では、前の月からの連勤で1日に出られない人も外す）
+    const cnt = (keys, v) => ppl.filter(P => usableKeys(P, 1, v).some(k => keys.includes(k))
+      && (v === 'all' || _lbMsDays(P, 1, () => 1) > 0)).length;
+    const fx = (keys) => keys.reduce((a, k) => a + Math.min(fixedCnt[1][k], dayReq(k, 1)), 0);
+    const nd = (keys) => keys.reduce((a, k) => a + dayReq(k, 1), 0);
+    const cands = shiftKeys.filter(k => rem[1][k] > 0).map(k => ({ keys: [k], label: `「${shiftSym(k)}」` }));
+    const eK = shiftKeys.filter(k => isEarlyCategory(k) && rem[1][k] > 0), lK = shiftKeys.filter(k => isLate(k) && rem[1][k] > 0);
+    if (eK.length > 1) cands.push({ keys: eK, label: '早番' });
+    if (lK.length > 1) cands.push({ keys: lK, label: '遅番' });
+    for (const c of cands) {
+      const need1 = nd(c.keys), have1 = fx(c.keys) + Math.min(cnt(c.keys, variant), need1);
+      if (have1 < need1 && fx(c.keys) + cnt(c.keys, 'all') >= need1) { item = Object.assign(c, { need: need1, have: have1 }); break; }
+    }
+    if (!item) { const keys = shiftKeys.filter(k => rem[1][k] > 0); item = { keys, label: null, need: nd(shiftKeys), have: fx(shiftKeys) + res.have }; }
+  }
+  // 問題なく入れない人（その期間・その枠に、全員なら入れるのに、問題なく入れる人では入れない人）
+  const keysOf = item ? item.keys : shiftKeys;
+  const who = [];
+  ppl.forEach(P => {
+    const allD = [], okD = [];
+    for (let d = 1; d <= b; d++) {
+      allD[d] = usableKeys(P, d, 'all').some(k => keysOf.includes(k)) ? 1 : 0;
+      okD[d] = usableKeys(P, d, variant).some(k => keysOf.includes(k)) ? 1 : 0;
+    }
+    const allN = _lbMsDays(Object.assign({}, P, { consOn: false }), b, d => allD[d]);
+    if (!allN) return;
+    if (blockLE(P, variant) && allD[1] && !okD[1]) { who.push({ P, why: 'le' }); return; }
+    const okN = _lbMsDays(P, b, d => okD[d]);
+    if (okN < allN) who.push({ P, why: 'cons', max: b === 1 ? null : okN });
+  });
+  return Object.assign({ variant, item, who }, res);
+}
+
 /**
  * 避けられないエラーの下限を求める。
  * @param {{ noFix?:boolean }} [opts] noFix: スキルの枠の直し方（数え直して選ぶ案）を探さない。最低件数・理由の数は同じ
@@ -5137,8 +5320,11 @@ function analyzeLowerBound(opts) {
   const groups = getDepartmentGroups(AppState.staff);
   const multi  = groups.length > 1;
 
+  const msAll = [];       // v276: 月の初めの人（全部の部門。スキルは店全体で数えるため）
+  let msCounted = false;  // v276: どこかの部門で、月の初めの不足を最低件数に足したか
   groups.forEach(g => {
     const pfx = multi ? `【${g.label}】` : '';
+    const rStart = res.reasons.length;   // v276: この部門の理由はここから
     // C9: 必要人数は整数にそろえる（日別必要人数に 2.5 や 1e9 が入っていても崩れない。数が大きくても、
     // 下の数え方は人数ぶん繰り返さないので止まらない）
     const dayReq = (k, d) => { const n = Math.ceil(Number(getDayReq(g.reqs, g.dailyReqs || {}, k, d))); return Number.isFinite(n) && n > 0 ? n : 0; };
@@ -5759,6 +5945,7 @@ function analyzeLowerBound(opts) {
     //    重ならない区間の不足は足し合わせられるので、日ごとの不足と区間の不足の組み合わせで一番大きいものを使う。
     //    v247: 同じ数え方を役割ごと（責任者など）にもする。役割ごとの不足は別々に数えられるので、役割ごとの下限の合計と、
     //    全体の下限の大きいほうを使う（責任者を担当できる人が少なく、何日分かをまとめると足りない月で少なく出ていた）。
+    const dayCntDaily = dayCnt;   // v276: 日ごとに数えた人員不足の件数（区間の数え方で増えたかを、あとで見る）
     {
       const CD = (typeof COMPLIANCE_CONS_DAYS !== 'undefined') ? COMPLIANCE_CONS_DAYS : 6;
       const MAXRUN = CD - 1;
@@ -5973,7 +6160,87 @@ function analyzeLowerBound(opts) {
     const consNeedAny = Object.keys(consNeed).some(id => !consFixed[id]);
     res.understaffMin = (res.understaffMin || 0) + dayShort;   // 人員不足の人数（人日）の下限（日ごと・区間ごと。検証用。C9 で変えていない）
     res.minErrors += Math.max(dayCnt, monthCnt, consNeedAny ? 1 : 0) + consFixedSum + slotShort;
+
+    // ⑧ 月の初めの日に、前の月の続きで問題なく入れない人（v276）。役割・時間帯・その日の合計は、全員なら足りるのに、問題なく
+    //    入れる人だけでは足りなければ、最低1件（部門で1件まで。1人の長い連勤で何日分もの不足を埋められるため）。
+    //    前の月の最後の日が遅番の人・前の月からの連勤が上限に届いている人は、前の見込みでは「その日入れる人」に数えていたため、
+    //    「エラー0件で作れる」と言っていたのに、1日に「遅→早」か「連勤超過」か人員不足が必ず出る月があった。
+    //    すでに数えた人員不足（区間の不足・月全体の不足）と同じエラーかもしれないときは、件数には足さず、理由だけを出す。
+    {
+      const excused = new Set(Object.keys(consFixed).concat(Object.keys(consNeed)));
+      const ppl = _lbMsPeople(g, shiftKeys, days, excused);
+      ppl.forEach(P => msAll.push(P));
+      const r = _lbMonthStartGroup(g, shiftKeys, days, dayReq, ppl);
+      if (r) {
+        const span = r.b === 1 ? '1日' : `1日〜${r.b}日`;
+        const why = _lbMsWhyText(r.who, r.b);
+        const head = r.b === 1
+          ? `${pfx}1日${r.item.label ? 'の' + r.item.label : ''}: ${r.item.label ? '' : '合計 '}${r.item.need}人 必要ですが、前の月からの続きを考えると、問題なく入れるのは ${r.item.have}人 です`
+          : `${pfx}${span}: 合計 ${r.need}人日 必要ですが、前の月からの続きを考えると、問題なく出せるのは最大 ${r.have}人日 です`;
+        const softNote = r.variant === 'soft' ? '。「遅→早（休みなし）」を「できれば」にしているので、必ず「絶対」のエラーになるわけではありません' : '';
+        const covered = res.reasons.slice(rStart).some(x => x.kind === 'comp-days' && x.from <= r.b)
+          || monthShort > 0 || dayCnt > dayCntDaily;
+        res.reasons.push({
+          kind: 'month-start', day: 1, to: r.b, need: r.b === 1 ? r.item.need : r.need, have: r.b === 1 ? r.item.have : r.have,
+          soft: r.variant === 'soft',
+          fix: `③スタッフ管理の「前月末の連勤日数（0＝月末は休み）」「前月末シフト（連勤1日以上で選択）」がまちがっていないか確かめてください。`
+             + `合っていれば、${span}の必要人数（②の「日別必要人数（上書き設定）」）か、連勤の上限を見直してください`,
+          text: head + (why ? `（${why}）` : '') + softNote,
+        });
+        if (r.variant === 'must' && !covered) { res.minErrors += 1; msCounted = true; }
+      }
+    }
   });
+
+  // ⑧' 月の初めの日のスキルの最低ライン（v276。店全体。検査と同じ）。全員なら最低ラインに届くのに、問題なく入れる保有者だけでは
+  //     届かない日。どこかの部門で月の初めの不足をもう足していれば、同じ人のエラーで埋まるかもしれないので、件数には足さない
+  if (msAll.length && getRuleLevel('skill-late') !== 'off') {
+    const pOf = new Map(msAll.map(P => [P.s.id, P]));
+    const B = Math.min(days, _LB_MS_DAYS);
+    let skillAdded = false;
+    for (let d = 1; d <= B; d++) {
+      (AppState.skills || []).forEach(sk => {
+        const { min } = getDaySkillReq(sk, d);
+        if (!(min > 0)) return;
+        const early = (sk.target || 'late') === 'early';
+        const bandKeys = shiftKeys.filter(k => (early ? isEarlyCategory(k) : isLate(k)));
+        if (!bandKeys.length) return;
+        if (res.reasons.some(x => (x.kind === 'skill' || x.kind === 'skill-slot') && x.day === d && x.skill === sk.name)) return;
+        const okFor = (variant) => (s, k) => {
+          const P = pOf.get(s.id);
+          if (!P) return true;
+          if (d === 1 && isEarlyCategory(k) && (variant === 'must' ? P.leMust : P.le)) return false;
+          return !_lbMsConsBlocked(P, d);
+        };
+        const maxOf = (keyOf) => groups.reduce((a, g) => a + maxSkillInBand(g, sk, bandKeys, d, false, keyOf).max, 0);
+        if (maxOf(null) < min) return;   // 全員でも届かない日は、前からある理由（スキルの枠）の話
+        const mMax = maxOf(okFor('must'));
+        const sMax = mMax < min ? mMax : maxOf(okFor('soft'));
+        if (!(sMax < min)) return;
+        const mustErr = mMax < min && getRuleLevel('skill-late') === 'must';
+        // 問題なく入れない保有者（その時間帯のシフトを担当していて、その日空いている人）
+        const who = [];
+        msAll.forEach(P => {
+          if (!(P.s.skills || []).includes(sk.name) || P.st[d] !== 0) return;
+          if (!(P.s.allowedShifts || []).some(k => bandKeys.includes(k))) return;
+          if (d === 1 && early && (mMax < min ? P.leMust : P.le)) who.push({ P, why: 'le' });
+          else if (_lbMsConsBlocked(P, d)) who.push({ P, why: 'cons' });
+        });
+        const why = _lbMsWhyText(who, 1).replace(/1日に/g, `${d}日に`);
+        const band = early ? '早番' : '遅番';
+        res.reasons.push({
+          kind: 'month-start-skill', day: d, skill: sk.name, need: min, have: mustErr || mMax < min ? mMax : sMax, soft: !mustErr,
+          fix: `その日だけ最低ラインを下げる（②の「日別必要人数（上書き設定）」の「スキル：${sk.name}（${band}・最低ライン…）」の行の${d}日）か、`
+             + `③スタッフ管理の「前月末の連勤日数（0＝月末は休み）」「前月末シフト（連勤1日以上で選択）」がまちがっていないか確かめてください。連勤の上限を見直す方法もあります`,
+          text: `${d}日: ${band}の「${sk.name}」は最低 ${min}人 必要ですが、前の月からの続きを考えると、問題なく入れるのは ${mustErr || mMax < min ? mMax : sMax}人 です`
+              + (why ? `（${why}）` : '')
+              + (!mustErr ? (mMax < min ? '。「スキル不足」を「できれば」にしているので、必ず「絶対」のエラーになるわけではありません'
+                                         : '。「遅→早（休みなし）」を「できれば」にしているので、必ず「絶対」のエラーになるわけではありません') : ''),
+        });
+        if (mustErr && !msCounted && !skillAdded) { res.minErrors += 1; skillAdded = true; }
+      });
+    }
+  }
 
   // 上で件数に入れていない「必ずエラーになる」理由を、1つにつき1件として足す。
   // 画面には理由として出しているのに、最低エラー数には数えていなかったため、

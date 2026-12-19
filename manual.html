@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>シフト作成の手引き｜シフト自動生成アプリ</title>
-<link rel="icon" href="favicon.svg?v=275" type="image/svg+xml">
-<link rel="icon" href="favicon-32.png?v=275" sizes="32x32" type="image/png">
-<link rel="icon" href="favicon-16.png?v=275" sizes="16x16" type="image/png">
-<link rel="apple-touch-icon" href="apple-touch-icon.png?v=275">
+<link rel="icon" href="favicon.svg?v=276" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png?v=276" sizes="32x32" type="image/png">
+<link rel="icon" href="favicon-16.png?v=276" sizes="16x16" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=276">
 <script>
 /* アプリと同じ明暗で出す（アプリで選んだものを使い、無ければパソコンの設定に合わせる。app.v6.js と同じ決め方） */
 (function () {
@@ -19,7 +19,7 @@
 })();
 </script>
 <!-- 色・アイコン・エラーの札・マスの見本は、アプリの変数と部品（css/style.css）をそのまま使う -->
-<link rel="stylesheet" href="css/style.css?v=275" />
+<link rel="stylesheet" href="css/style.css?v=276" />
 <style>
 /* ===== 手引きだけの見た目（m- で始まる名前。アプリの画面には効かない） ===== */
 body.m-body { font-size: 16px; line-height: 1.8; }
@@ -490,7 +490,7 @@ table.m-table { width: 100%; border-collapse: collapse; }
             どちらも、押したあとは <span class="m-tab" data-n="6">シフト表</span> の <span class="m-btn"><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg>元に戻す</span> で戻せます。</li>
           <li>「<span class="m-ui">詳しい機能</span>」の中の4つ：
             <ul>
-              <li><span class="m-btn"><svg class="ic" aria-hidden="true"><use href="#i-feasible"/></svg>実現性チェック（生成前）</span>：作る前に、人手が足りるかと、必ず残るエラーを調べます。「<span class="m-ui">できることごとの余り・不足（この月の見込み）</span>」の表で、責任者・総務・スキルなど、何ができる人が足りないかも分かります。いちばん上の「<span class="m-ui">人手の合計（人の数と日数で見た余り・不足）</span>」は人の数と日数の合計です。合計が余っていても、足りない役は埋められません（<a href="#errors">エラーの見方</a> の「不足」）。</li>
+              <li><span class="m-btn"><svg class="ic" aria-hidden="true"><use href="#i-feasible"/></svg>実現性チェック（生成前）</span>：作る前に、人手が足りるかと、必ず残るエラーを調べます。「<span class="m-ui">できることごとの余り・不足（この月の見込み）</span>」の表で、責任者・総務・スキルなど、何ができる人が足りないかも分かります。いちばん上の「<span class="m-ui">人手の合計（人の数と日数で見た余り・不足）</span>」は人の数と日数の合計です。合計が余っていても、足りない役は埋められません（<a href="#errors">エラーの見方</a> の「不足」）。必ず残るエラーには、月の初めの日に、前の月の続きで問題なく入れない人（前の月の最後の日が遅番の人は1日の早番に入ると「<span class="m-ui">遅→早（休みなし）</span>」、前の月からの連勤が連勤の上限に届いている人は続けて出ると「<span class="m-ui">連勤超過</span>」）を除くと足りない日も入ります。</li>
               <li><span class="m-btn"><svg class="ic" aria-hidden="true"><use href="#i-plan"/></svg>エラー解消プラン</span>：どの設定をどれだけ変えるとエラーが減るかを、影響の小さい順に並べます。</li>
               <li><span class="m-btn"><svg class="ic" aria-hidden="true"><use href="#i-sur-use"/></svg>余の使い道を決める</span>：余る人手を、トレーニングなどに使う日を選びます。</li>
               <li><span class="m-btn"><svg class="ic" aria-hidden="true"><use href="#i-forecast"/></svg>設定を変えたときの見込み</span>：担当シフトを足したら表がどう変わるかを、試しに作って比べます。</li>
