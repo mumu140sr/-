@@ -3258,7 +3258,7 @@ function calendarMarginModel() {
   groups.forEach(g => {
     const pre = multi ? g.label + 'の' : '';
     [['total', '全体'], ['early', '早番'], ['late', '遅番']].forEach(([k, lab]) => {
-      const cells = g.days.map(r => { const c = r[k]; return c && c.need > 0 ? { v: c.margin, avail: c.avail, need: c.need } : null; });
+      const cells = g.days.map(r => { const c = r[k]; return c && c.need > 0 ? { v: c.margin, avail: c.avail, need: c.need, excl: c.excl, soft: c.soft } : null; });
       if (cells.some(Boolean)) rows.push({ id: g.label + '|' + k, kind: k, label: pre + lab, cells });
     });
   });
@@ -3268,7 +3268,7 @@ function calendarMarginModel() {
     const [name, band] = id.split('|');
     const cells = groups[0].days.map(r => {
       const c = (r.skills || []).find(x => x.name + '|' + x.band === id);
-      return c && c.min > 0 ? { v: c.avail - c.min, avail: c.avail, need: c.min } : null;
+      return c && c.min > 0 ? { v: c.avail - c.min, avail: c.avail, need: c.min, excl: c.excl, soft: c.soft } : null;
     });
     if (cells.some(Boolean)) rows.push({ id: 'skill|' + id, kind: 'skill', skill: name, band,
       label: `${band === 'early' ? '早番' : '遅番'}の「${name}」`, cells });
@@ -3280,7 +3280,39 @@ function _cmCellTitle(row, d, c) {
   const who = row.kind === 'skill' ? `その時間帯に入れる、「${row.skill}」を持っている人 ${c.avail}人 ／ 最低 ${c.need}人`
     : `${row.kind === 'total' ? '出られる人' : (row.kind === 'early' ? '早番に入れる人' : '遅番に入れる人')} ${c.avail}人 ／ 必要 ${c.need}人`;
   const how = c.v > 0 ? `あと${c.v}人まで休めます` : c.v === 0 ? 'これ以上休めません（出られる人が全員出勤になります）' : `${-c.v}人足りません`;
-  return `${d}日 ${row.label}：${who}。${how}`;
+  const ex = dayMarginExclText(c, row.kind === 'skill' ? 'skill' : row.kind, row.kind === 'skill' ? row.band : null, row.skill);
+  return `${d}日 ${row.label}：${who}。${how}` + (ex ? '\n' + ex : '');
+}
+/**
+ * v278: 1日（月の最初の日）に、前の月の続きで「出られる人」から外した人（excl）と、数えているが入ると「できれば」のエラーに
+ * なる人（soft）の文。④の「あと何人休めるか」と⑤の「日ごとの人数の余裕」の1日のマスの説明に出す（analyzeDayMargins が付けた印）。
+ * kind: 'total'|'early'|'late'|'skill'。skill のときは band（'early'|'late'）とスキル名
+ */
+function dayMarginExclText(c, kind, band, skill) {
+  if (!c || (!(c.excl && c.excl.length) && !(c.soft && c.soft.length))) return '';
+  const nm = (id) => ((AppState.staff || []).find(x => x.id === id) || {}).name || '';
+  const names = (xs) => { const n = xs.map(x => nm(x.id)).filter(Boolean);
+    return n.slice(0, 2).map(x => x + 'さん').join('・') + (n.length > 2 ? `ほか${n.length - 2}人` : ''); };
+  const what = kind === 'skill' ? `「${skill}」を持っている人` : kind === 'total' ? '出られる人' : kind === 'early' ? '早番に入れる人' : '遅番に入れる人';
+  const where = kind === 'skill' ? `1日の${band === 'early' ? '早番' : '遅番'}の「${skill}」には` : kind === 'total' ? '1日は' : `1日の${kind === 'early' ? '早番' : '遅番'}には`;
+  const out = [];
+  if (c.excl && c.excl.length) {
+    const parts = [];
+    const le = c.excl.filter(x => x.why === 'le');
+    if (le.length) parts.push(`${names(le)}は前の月の最後の日が遅番（1日に早番に入ると「遅→早（休みなし）」になります）`);
+    // 連勤の人は、前の月からの日数と上限が同じ人をまとめる（上限が6日以上の人は、5日までで6連勤以上になる）
+    const grp = new Map();
+    c.excl.filter(x => x.why === 'cons').forEach(x => {
+      const lim = x.cap <= x.L ? `連勤の上限（${x.cap}日）を超えます` : '6連勤以上になります';
+      const key = x.p + '|' + lim;
+      if (!grp.has(key)) grp.set(key, { p: x.p, lim, xs: [] });
+      grp.get(key).xs.push(x);
+    });
+    grp.forEach(({ p, lim, xs }) => parts.push(`${names(xs)}は前の月から${p}連勤（1日に出ると${lim}）`));
+    out.push(`${what} ${c.avail + c.excl.length}人のうち、${parts.join('、')}なので、${where}数えていません。`);
+  }
+  if (c.soft && c.soft.length) out.push(`${names(c.soft)}は前の月の最後の日が遅番です。1日に早番に入ると「遅→早（休みなし）」（できれば）のエラーになります（数には入れています）。`);
+  return out.join('');
 }
 let _cmTimer = null;
 function scheduleCalendarMargins() {
@@ -3327,6 +3359,8 @@ function updateCalendarMargins() {
     + '全体・早番・遅番は「出られる人 − 必要人数」、スキルは「その時間帯に入れる、持っている人 − 最低ライン（③スタッフ管理の「スキル設定」）」です。'
     + '休み・有給・半休・研修の希望と、シフトを決めた希望・固定を数に入れています。スキルは最低ラインのある日だけ出します（目標人数は「できれば」なので数えません）。'
     + 'スキルの数には、研修や人数に数えないシフトに入る人を数えません（シフト表のエラー・生成と同じ数え方です）。'
+    + '1日は、前の月の最後の日が遅番の人（早番の行と早番のスキルの行）と、前の月から連勤の上限まで出ている人（どの行も）を数えません'
+    + '（1日に入ると「遅→早（休みなし）」や連勤超過になるため。だれを外したかは、マスにマウスを置くと出ます）。2日からは、前の日に休むかどうかで変わるので外しません。'
     + '0 が無くても、ある日に休むと、その人はほかの日に出る分が増えるので、連勤などのエラーが出ることがあります。'
     + '希望・必要人数・必要人数のルール・スタッフの担当やスキルを変えて、マイナスや0の日・きつい期間が新しくできると、変えた画面の下に知らせが出ます。';
   renderTightAlert('calendar', m);

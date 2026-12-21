@@ -4,10 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>シフト作成の手引き｜シフト自動生成アプリ</title>
-<link rel="icon" href="favicon.svg?v=277" type="image/svg+xml">
-<link rel="icon" href="favicon-32.png?v=277" sizes="32x32" type="image/png">
-<link rel="icon" href="favicon-16.png?v=277" sizes="16x16" type="image/png">
-<link rel="apple-touch-icon" href="apple-touch-icon.png?v=277">
+<link rel="icon" href="favicon.svg?v=278" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png?v=278" sizes="32x32" type="image/png">
+<link rel="icon" href="favicon-16.png?v=278" sizes="16x16" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=278">
 <script>
 /* アプリと同じ明暗で出す（アプリで選んだものを使い、無ければパソコンの設定に合わせる。app.v6.js と同じ決め方） */
 (function () {
@@ -19,7 +19,7 @@
 })();
 </script>
 <!-- 色・アイコン・エラーの札・マスの見本は、アプリの変数と部品（css/style.css）をそのまま使う -->
-<link rel="stylesheet" href="css/style.css?v=277" />
+<link rel="stylesheet" href="css/style.css?v=278" />
 <style>
 /* ===== 手引きだけの見た目（m- で始まる名前。アプリの画面には効かない） ===== */
 body.m-body { font-size: 16px; line-height: 1.8; }
@@ -452,6 +452,7 @@ table.m-table { width: 100%; border-collapse: collapse; }
           <li>シフトの記号を入れた日は、そのシフトに固定されます。研修の日は「研」を入れます。</li>
           <li>希望休が公休数より多い人がいると、その分ほかの人が出勤することになり、人手が足りなくなりやすくなります。</li>
           <li>「<span class="m-ui">あと何人休めるか</span>」の行：全体・早番・遅番は「出られる人 − 必要人数」、スキルは「その時間帯に入れる、持っている人 − 最低ライン」です（最低ラインは <span class="m-tab" data-n="3">スタッフ管理</span> の「<span class="m-ui">スキル設定</span>」で決めた数。下回ると「絶対」のエラーになります）。スキルは、最低ラインのある日だけ出します（目標人数は「できれば」なので数えません）。スキルの数には、研修や人数に数えないシフトに入る人を数えません（シフト表のエラー・生成と同じ数え方です）。その日・その時間帯の必要人数が0人の日は空けています。マスにマウスを置くと、出られる人と必要人数が出ます。</li>
+          <li>1日は、前の月の最後の日が遅番の人（早番の行と、早番のスキルの行）と、前の月から連勤の上限まで出ている人（どの行も）を数えません。1日に入ると「<span class="m-ui">遅→早（休みなし）</span>」や「<span class="m-ui">連勤超過</span>」になるためです。だれを外したかは、1日のマスにマウスを置くと出ます。<span class="m-tab" data-n="3">スタッフ管理</span> の「<span class="m-ui">前月末の連勤日数（0＝月末は休み）</span>」「<span class="m-ui">前月末シフト（連勤1日以上で選択）</span>」を変えると、1日の数も変わります。2日からは、前の日に休むかどうかで変わるので外しません。</li>
           <li>数は、<span class="m-tab" data-n="5">自動生成</span> の <span class="m-btn"><svg class="ic" aria-hidden="true"><use href="#i-feasible"/></svg>実現性チェック（生成前）</span> の「日ごとの人数の余裕」と同じ数え方です。ただし、スキルは⑤では目標人数で数えるので、目標が最低ラインより多いスキルでは数が違います。</li>
           <li>その日だけを見た目安です。希望休は公休の中なので、月の休みの合計は増えません。ただ、ある日に休むと、その人はほかの日に出る分が増えます。0 が無くても、連勤などのエラーが出ることがあります。月の合計で足りるかは、<span class="m-btn"><svg class="ic" aria-hidden="true"><use href="#i-feasible"/></svg>実現性チェック（生成前）</span> の「<span class="m-ui">人手の合計（人の数と日数で見た余り・不足）</span>」と、その下の「<span class="m-ui">役ごと・スキルごとに足りるか</span>」で見ます。</li>
           <li>希望を入れて、次のどれかが新しく起きると、画面の下に「<span class="m-msg" data-pat="◯さんが◯日に休むと、">Aさんが22日に休むと、</span>」のような知らせが出ます。休み・有給・半休・研修のほか、シフトを決めて別の時間帯から外れるときも出ます。
@@ -492,7 +493,7 @@ table.m-table { width: 100%; border-collapse: collapse; }
             どちらも、押したあとは <span class="m-tab" data-n="6">シフト表</span> の <span class="m-btn"><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg>元に戻す</span> で戻せます。</li>
           <li>「<span class="m-ui">詳しい機能</span>」の中の4つ：
             <ul>
-              <li><span class="m-btn"><svg class="ic" aria-hidden="true"><use href="#i-feasible"/></svg>実現性チェック（生成前）</span>：作る前に、人手が足りるかと、必ず残るエラーを調べます。「<span class="m-ui">できることごとの余り・不足（この月の見込み）</span>」の表で、責任者・総務・スキルなど、何ができる人が足りないかも分かります。いちばん上の「<span class="m-ui">人手の合計（人の数と日数で見た余り・不足）</span>」は人の数と日数の合計です。合計が余っていても、足りない役は埋められません（<a href="#errors">エラーの見方</a> の「不足」）。必ず残るエラーには、月の初めの日に、前の月の続きで問題なく入れない人（前の月の最後の日が遅番の人は1日の早番に入ると「<span class="m-ui">遅→早（休みなし）</span>」、前の月からの連勤が連勤の上限に届いている人は続けて出ると「<span class="m-ui">連勤超過</span>」）を除くと足りない日も入ります。</li>
+              <li><span class="m-btn"><svg class="ic" aria-hidden="true"><use href="#i-feasible"/></svg>実現性チェック（生成前）</span>：作る前に、人手が足りるかと、必ず残るエラーを調べます。「<span class="m-ui">できることごとの余り・不足（この月の見込み）</span>」の表で、責任者・総務・スキルなど、何ができる人が足りないかも分かります。いちばん上の「<span class="m-ui">人手の合計（人の数と日数で見た余り・不足）</span>」は人の数と日数の合計です。合計が余っていても、足りない役は埋められません（<a href="#errors">エラーの見方</a> の「不足」）。必ず残るエラーには、月の初めの日に、前の月の続きで問題なく入れない人（前の月の最後の日が遅番の人は1日の早番に入ると「<span class="m-ui">遅→早（休みなし）</span>」、前の月からの連勤が連勤の上限に届いている人は続けて出ると「<span class="m-ui">連勤超過</span>」）を除くと足りない日も入ります。「日ごとの人数の余裕」の1日も、この人たちを数えません（表の * の付いたマスにマウスを置くと、だれを外したかが出ます）。</li>
               <li><span class="m-btn"><svg class="ic" aria-hidden="true"><use href="#i-plan"/></svg>エラー解消プラン</span>：どの設定をどれだけ変えるとエラーが減るかを、影響の小さい順に並べます。</li>
               <li><span class="m-btn"><svg class="ic" aria-hidden="true"><use href="#i-sur-use"/></svg>余の使い道を決める</span>：余る人手を、トレーニングなどに使う日を選びます。</li>
               <li><span class="m-btn"><svg class="ic" aria-hidden="true"><use href="#i-forecast"/></svg>設定を変えたときの見込み</span>：担当シフトを足したら表がどう変わるかを、試しに作って比べます。</li>

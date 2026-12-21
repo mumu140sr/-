@@ -474,31 +474,35 @@ function renderDayMarginsHtml() {
   const nm = (id) => ((AppState.staff || []).find(x => x.id === id) || {}).name || '';
   const bandL = { early: '早番', late: '遅番' };
   const multi = groups.length > 1;
-  const cell = (c) => {
+  // v278: 1日に、前の月の続きで外した人の文（④と同じ。dayMarginExclText）
+  const exText = (c, kind) => (typeof dayMarginExclText === 'function') ? dayMarginExclText(c, c.band ? 'skill' : kind, c.band, c.name) : '';
+  const cell = (c, kind) => {
     const bg = c.margin < 0 ? 'color-mix(in srgb, var(--danger) 22%, var(--surface))'
              : c.margin === 0 ? 'var(--lv-soft-bg)' : '';
-    return `<td style="text-align:center;padding:2px 10px;border:1px solid var(--border);${bg ? 'background:' + bg : ''}" title="出られる ${c.avail}人 ／ 必要 ${escapeHtml(c.need)}人">${c.margin > 0 ? '+' : ''}${escapeHtml(c.margin)}</td>`;
+    const ex = exText(c, kind);
+    return `<td style="text-align:center;padding:2px 10px;border:1px solid var(--border);${bg ? 'background:' + bg : ''}" title="出られる ${c.avail}人 ／ 必要 ${escapeHtml(c.need)}人${ex ? '&#10;' + escapeHtml(ex) : ''}">${c.margin > 0 ? '+' : ''}${escapeHtml(c.margin)}${ex ? '<span class="dm-ex" aria-hidden="true">*</span>' : ''}</td>`;
   };
   const html = groups.map(g => {
     const skNames = [];
     g.days.forEach(r => r.skills.forEach(k => { const key = k.name + '|' + k.band; if (!skNames.includes(key)) skNames.push(key); }));
     const lines = [];
     g.days.forEach(r => {
-      const parts = [['全体', r.total], ['早番帯', r.early], ['遅番帯', r.late]]
-        .concat(r.skills.map(k => [`${bandL[k.band]}で「${k.name}」ができる人`, k]));
-      parts.forEach(([lab, c]) => {
+      const parts = [['全体', r.total, 'total'], ['早番帯', r.early, 'early'], ['遅番帯', r.late, 'late']]
+        .concat(r.skills.map(k => [`${bandL[k.band]}で「${k.name}」ができる人`, k, 'skill']));
+      parts.forEach(([lab, c, kind]) => {
         if (c.margin > 0 || !(c.need > 0)) return;
         const who = c.ids.map(nm).filter(Boolean).join('・');
         const extra = c.min != null && c.avail < c.min ? `（最低 ${c.min}人 に届かないため、必ずエラー）` : '';
-        lines.push(c.margin < 0
+        const ex = exText(c, kind);   // v278: 1日に外した人
+        lines.push((c.margin < 0
           ? `不足：${r.day}日 ${lab}: 出られる ${c.avail}人 ／ 必要 ${c.need}人（${-c.margin}人 足りません）${extra}`
-          : `余裕0：${r.day}日 ${lab}: 出られる ${c.avail}人 ／ 必要 ${c.need}人（余裕0人）→ ${who} は必ず出勤になります`);
+          : `余裕0：${r.day}日 ${lab}: 出られる ${c.avail}人 ／ 必要 ${c.need}人（余裕0人）→ ${who} は必ず出勤になります`) + (ex ? ` ${ex}` : ''));
       });
     });
     const th = (t) => `<th style="padding:2px 8px;border:1px solid var(--border);position:sticky;top:0;background:var(--surface)">${t}</th>`;
     const head = `<tr>${th('日')}${th('全体')}${th('早番帯')}${th('遅番帯')}${skNames.map(k => { const [n, b] = k.split('|'); return th(`${escapeHtml(n)}（${bandL[b]}）`); }).join('')}</tr>`;
-    const body = g.days.map(r => `<tr><td style="padding:2px 8px;border:1px solid var(--border)">${r.day}日</td>${cell(r.total)}${cell(r.early)}${cell(r.late)}${skNames.map(k => {
-      const c = r.skills.find(x => x.name + '|' + x.band === k); return c ? cell(c) : '<td></td>'; }).join('')}</tr>`).join('');
+    const body = g.days.map(r => `<tr><td style="padding:2px 8px;border:1px solid var(--border)">${r.day}日</td>${cell(r.total, 'total')}${cell(r.early, 'early')}${cell(r.late, 'late')}${skNames.map(k => {
+      const c = r.skills.find(x => x.name + '|' + x.band === k); return c ? cell(c, 'skill') : '<td></td>'; }).join('')}</tr>`).join('');
     return `${multi ? `<div style="font-weight:600;margin-top:6px">【${escapeHtml(g.label)}】</div>` : ''}
       <div style="font-size:13px;line-height:1.8">${lines.length ? lines.map(escapeHtml).join('<br>') : '余裕が0人以下の日はありません。'}</div>
       <details style="margin-top:6px"><summary class="hint" style="cursor:pointer">すべての日の余裕を表で見る</summary>
@@ -507,7 +511,7 @@ function renderDayMarginsHtml() {
   }).join('');
   return `<div style="padding:12px 14px;border-radius:10px;margin:0 0 14px;border:1px solid var(--border);background:var(--surface-2, var(--surface))">
       <b style="font-size:14px">日ごとの人数の余裕（出られる人数 − 必要人数）</b>
-      <div class="hint" style="margin:2px 0 6px">休み・有給・半休の希望、休みの固定の日は「出られない」に数えています。余裕0人の日は、出られる人が全員出勤になり、その前後の連勤などが決まってしまいます。早番帯・遅番帯は、その時間帯に入れる人の数です（両方できる人は両方に数えます）。スキルは、その時間帯に入れる保有者の人数 − 目標人数です。研修や人数に数えないシフトに入っている保有者は数えません（シフト表のエラー・生成と同じ数え方）。${multi && groups[0].skillsAll ? `スキルは${escapeHtml(groups.map(g => g.label).join('と'))}を合わせて数え、【${escapeHtml(groups[0].label)}】のところに出します。` : ''}</div>
+      <div class="hint" style="margin:2px 0 6px">休み・有給・半休の希望、休みの固定の日は「出られない」に数えています。余裕0人の日は、出られる人が全員出勤になり、その前後の連勤などが決まってしまいます。早番帯・遅番帯は、その時間帯に入れる人の数です（両方できる人は両方に数えます）。スキルは、その時間帯に入れる保有者の人数 − 目標人数です。研修や人数に数えないシフトに入っている保有者は数えません（シフト表のエラー・生成と同じ数え方）。1日は、前の月の最後の日が遅番の人（早番帯と早番のスキル）と、前の月から連勤の上限まで出ている人（どれも）を数えません（1日に入ると「遅→早（休みなし）」や連勤超過になるため。表の * の付いたマスにマウスを置くと、だれを外したかが出ます）。2日からは、前の日に休むかどうかで変わるので外しません。${multi && groups[0].skillsAll ? `スキルは${escapeHtml(groups.map(g => g.label).join('と'))}を合わせて数え、【${escapeHtml(groups[0].label)}】のところに出します。` : ''}</div>
       ${html}
     </div>`;
 }

@@ -1437,3 +1437,5 @@ td.range-sel { background: var(--accent-soft) !important; box-shadow: inset 0 0 
 .set-diff-note .sdn-btns { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; }
 /* v277: 「①で設定を見る」で送った先の行を、少しのあいだ光らせる */
 .form-row.cm-flash, .set-row.cm-flash, #reqRuleList.cm-flash { outline: 3px solid var(--link); outline-offset: 3px; border-radius: 8px; }
+/* v278: ⑤の「日ごとの人数の余裕」の表で、1日に前の月の続きで外した人がいるマスの印（マウスを置くと説明） */
+.day-margin-table .dm-ex { margin-left: 1px; font-weight: 700; color: var(--link); }

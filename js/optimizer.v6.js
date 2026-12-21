@@ -5063,9 +5063,11 @@ function maxSkillInBand(g, sk, bandKeys, d, wantOptions, keyOf) {
  *   スキル: その時間帯に入れる保有者の人数 − 目標人数（最低ラインを下回ると必ずエラー）。店全体で数え、最初の部門の行にだけ出す
  *   （skillsAll。表・見込みと同じ数え方。v267）。
  * 休み・有給・半休の希望、休みの🔒固定、研修の日は「出られない」に数える。
+ * v278: 1日（月の最初の日）だけ、前の月の続きで問題なく入れない人を外す（下の ms1。作る前の見込み v276 と同じ決まり）。
  * @returns {Array<{label, days: Array<{day, total, early, late, skills}>}>}
- *   total/early/late: { avail, need, margin, ids }（ids は出られる人。余裕0の日に「必ず出勤」の人として出す）
- *   skills: [{ name, band, avail, need, min, margin, ids }]
+ *   total/early/late: { avail, need, margin, ids, excl?, soft? }（ids は出られる人。余裕0の日に「必ず出勤」の人として出す。
+ *     excl: 1日に外した人 [{ id, why: 'le'|'cons', p, cap, L }]。soft: 数えているが、入ると「遅→早（休みなし）」（できれば）になる人）
+ *   skills: [{ name, band, avail, need, min, margin, ids, excl?, soft? }]
  */
 function analyzeDayMargins() {
   const days = getDaysInMonth(AppState.settings.targetMonth);
@@ -5080,14 +5082,33 @@ function analyzeDayMargins() {
   // スキルは、できることごとの表・作る前の見込み（daySkillHave）と同じ数え方（v267 の直し）: 店全体（社員とキャストを合わせる）で、
   // 希望・🔒でその時間帯のシフトに決まっている保有者は、検査と同じく、人数に数える・研修でないシフトのときだけ数える（v271。生成と同じ）。
   // 部門が2つでも、スキルは最初の部門の行にだけ出す（同じ数を2回出さない）
-  const skillHolders = (sk, d) => {
+  // v278: 月の最初の日（1日）だけ、前の月の続きで「問題なく入れない」人を出られる人から外す。決まりは作る前の見込み（v276）の
+  // _lbMsPeople と同じ（新しい決まりは作らない）: 前の月の最後の日が遅番の仲間の人（キャストは数えない。「遅→早の禁止」が入で、
+  // 「遅→早（休みなし）」が「絶対」のとき）は早番の仲間に入れない、前の月からの連勤がその人の連勤の上限（5日まで）に届いている人は
+  // 何にも入れない。決まった出勤（希望・🔒）の人と、「遅→早（休みなし）」が「できれば」の人は今までどおり数える（「できれば」の人は
+  // soft に出す。見込みがお知らせにしているのと同じ）。2日目からは、前の日に休むかどうかで変わるので外さない（v276 の区間の数え方は
+  // 見込みのほうにある）。見込みの excused（連勤超過をもう数えている人）は、ここでは使わない（その日の人数の目安なので、数え重ねがない）
+  const ms1 = {};
+  if (days >= 1) groups.forEach(g => _lbMsPeople(g, shiftKeys, days, new Set()).forEach(P => {
+    if (P.st[1] !== 0) return;
+    const cons = _lbMsConsBlocked(P, 1);
+    const le = !cons && P.leMust, leSoft = !cons && P.le && !P.leMust;
+    if (cons || le || leSoft) ms1[P.s.id] = { cons, le, leSoft, p: P.p, cap: P.capRaw, L: P.L };
+  }));
+  // 外した人・「できれば」の人の印（理由の文は画面のほうで作る）
+  const msMark = (id) => { const m = ms1[id]; return { id, why: m.cons ? 'cons' : 'le', p: m.p, cap: m.cap, L: m.L }; };
+  const skillHolders = (sk, d, info) => {
     const fixedIn = _skillInBand(sk), band = (sk.target || 'late') === 'early' ? 'early' : 'late';
     return AppState.staff.filter(s => {
       if (!(s.skills || []).includes(sk.name)) return false;
       const st = staffDayState(s, d);
       if (st === 'off') return false;
       if (st !== 'free') return fixedIn(getFixedShiftAt(s.id, d));
-      return (s.allowedShifts || []).some(k => shiftKeys.includes(k) && inBand(k, band));
+      if (!(s.allowedShifts || []).some(k => shiftKeys.includes(k) && inBand(k, band))) return false;
+      const m = d === 1 && ms1[s.id];
+      if (m && (m.cons || (m.le && band === 'early'))) { if (info) info.excl.push(msMark(s.id)); return false; }
+      if (m && m.leSoft && band === 'early' && info) info.soft.push(msMark(s.id));
+      return true;
     }).map(s => s.id);
   };
   groups.forEach((g, gi) => {
@@ -5100,11 +5121,26 @@ function analyzeDayMargins() {
         if (st.indexOf('fixed:') === 0) { const k = st.slice(6); return shiftKeys.includes(k) ? [k] : []; }
         return (s.allowedShifts || []).filter(k => shiftKeys.includes(k));
       };
-      const ks = {}; g.staff.forEach(s => { ks[s.id] = keysOf(s); });
+      // v278: 1日は、前の月の続きで問題なく入れないシフトを外す（ks0 は外す前）
+      const ks0 = {}, ks = {};
+      g.staff.forEach(s => {
+        ks0[s.id] = keysOf(s);
+        const m = d === 1 && staffDayState(s, d) === 'free' && ms1[s.id];
+        ks[s.id] = !m ? ks0[s.id] : m.cons ? [] : m.le ? ks0[s.id].filter(k => !isEarlyCategory(k)) : ks0[s.id];
+      });
       const count = (pred) => {
         const need = shiftKeys.filter(pred).reduce((a, k) => a + getDayReq(g.reqs, g.dailyReqs || {}, k, d), 0);
         const ids = g.staff.filter(s => ks[s.id].some(pred)).map(s => s.id);
-        return { avail: ids.length, need, margin: ids.length - need, ids };
+        const c = { avail: ids.length, need, margin: ids.length - need, ids };
+        if (d === 1) {
+          // 外した人（外す前は入れた人）と、数えているが入ると「できれば」のエラーになる人（入れるのが早番の仲間だけ）
+          const excl = g.staff.filter(s => ks0[s.id].some(pred) && !ks[s.id].some(pred)).map(s => msMark(s.id));
+          const soft = g.staff.filter(s => { const m = ms1[s.id]; if (!m || !m.leSoft || !ks[s.id].some(pred)) return false;
+            return ks[s.id].filter(pred).every(k => isEarlyCategory(k)); }).map(s => msMark(s.id));
+          if (excl.length) c.excl = excl;
+          if (soft.length) c.soft = soft;
+        }
+        return c;
       };
       const row = { day: d, total: count(() => true),
                     early: count(k => inBand(k, 'early')), late: count(k => inBand(k, 'late')), skills: [] };
@@ -5112,8 +5148,12 @@ function analyzeDayMargins() {
         const { need, min } = getDaySkillReq(sk, d);
         if (!(need > 0) && !(min > 0)) return;
         const band = (sk.target || 'late') === 'early' ? 'early' : 'late';
-        const ids = skillHolders(sk, d);
-        row.skills.push({ name: sk.name, band, avail: ids.length, need, min, margin: ids.length - need, ids });
+        const info = { excl: [], soft: [] };
+        const ids = skillHolders(sk, d, info);
+        const c = { name: sk.name, band, avail: ids.length, need, min, margin: ids.length - need, ids };
+        if (info.excl.length) c.excl = info.excl;
+        if (info.soft.length) c.soft = info.soft;
+        row.skills.push(c);
       });
       rows.push(row);
     }
